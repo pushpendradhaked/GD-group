@@ -86,12 +86,17 @@ export default function Footer() {
                             <span>{settings.email}</span>
                         </a>
 
-                        <div className="flex items-start gap-3">
-                            <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-white/10 text-amber-400">
+                        <a
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(settings.office_address || "B-181 Vidhan Sabha Nagar, 200 Ft Rd, Patrakar Colony, Mansarovar, Jaipur, Rajasthan 302020")}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-start gap-3 transition hover:text-amber-400 group"
+                        >
+                            <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-white/10 text-amber-400 group-hover:bg-amber-400 group-hover:text-[#041e4a] transition">
                                 <MapPin size={15} />
                             </div>
                             <span className="mt-1 leading-snug">{settings.office_address}</span>
-                        </div>
+                        </a>
                     </div>
                 </div>
 

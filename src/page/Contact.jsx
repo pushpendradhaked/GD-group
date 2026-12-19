@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Mail, MapPin, Phone, Send, CheckCircle2 } from "lucide-react";
+import { Mail, MapPin, Phone, Send, CheckCircle2, ExternalLink } from "lucide-react";
 import { useSiteData } from "../context/useSiteData";
 import { submitEnquiry } from "../lib/api";
 
@@ -189,22 +189,30 @@ export default function Contact() {
                             </a>
 
                             {/* Address Card */}
-                            <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50/80 p-5">
-                                <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-slate-200 text-slate-700">
+                            <a
+                                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(settings.office_address || "B-181 Vidhan Sabha Nagar, 200 Ft Rd, Patrakar Colony, Mansarovar, Jaipur, Rajasthan 302020")}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="group flex items-start gap-4 rounded-2xl border border-slate-200 bg-slate-50/80 p-5 transition-all duration-300 hover:border-[#c98b08] hover:bg-white hover:shadow-lg"
+                            >
+                                <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-slate-200 text-slate-700 transition-colors group-hover:bg-[#c98b08] group-hover:text-white">
                                     <MapPin size={22} />
                                 </div>
-                                <div>
+                                <div className="min-w-0 flex-1">
                                     <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
                                         Head Office
                                     </p>
-                                    <p className="text-base font-bold text-slate-900">
+                                    <p className="text-base font-bold text-slate-900 group-hover:text-[#092a72] transition-colors leading-snug">
                                         {settings.office_address}
                                     </p>
-                                    <p className="text-xs text-slate-500 mt-0.5">
-                                        RERA Approved: {settings.rera_number}
+                                    <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+                                        <span>RERA Approved: {settings.rera_number}</span>
+                                        <span className="text-[#c98b08] font-semibold inline-flex items-center gap-1">
+                                            &bull; View Map <ExternalLink size={12} />
+                                        </span>
                                     </p>
                                 </div>
-                            </div>
+                            </a>
                         </div>
 
                         {/* Right: Quick Inquiry Form */}
@@ -384,6 +392,45 @@ export default function Contact() {
                                 )}
                             </div>
                         </div>
+                    </div>
+                </div>
+            </section>
+
+            {/* Office Location Map Section */}
+            <section className="bg-slate-50 py-10 border-t border-slate-200">
+                <div className="mx-auto max-w-7xl px-5">
+                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
+                        <div>
+                            <p className="text-xs font-bold uppercase tracking-widest text-[#c98b08]">
+                                VISIT OUR OFFICE ━━━━━
+                            </p>
+                            <h2 className="mt-1 text-2xl font-black text-[#092a72]">
+                                Find Us in Mansarovar, Jaipur
+                            </h2>
+                            <p className="mt-1 text-sm text-slate-600">
+                                {settings.office_address}
+                            </p>
+                        </div>
+                        <a
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(settings.office_address || "B-181 Vidhan Sabha Nagar, 200 Ft Rd, Patrakar Colony, Mansarovar, Jaipur, Rajasthan 302020")}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2 self-start sm:self-auto rounded-xl bg-[#092a72] hover:bg-[#061d50] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition"
+                        >
+                            <MapPin size={15} />
+                            <span>Open Directions in Google Maps</span>
+                            <ExternalLink size={13} />
+                        </a>
+                    </div>
+
+                    <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-md">
+                        <iframe
+                            title="Girisha Dham Group Head Office Map"
+                            src={`https://maps.google.com/maps?q=${encodeURIComponent(settings.office_address || "B-181 Vidhan Sabha Nagar, 200 Ft Rd, Patrakar Colony, Mansarovar, Jaipur, Rajasthan 302020")}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
+                            className="h-72 sm:h-80 w-full border-0"
+                            loading="lazy"
+                            referrerPolicy="no-referrer-when-downgrade"
+                        />
                     </div>
                 </div>
             </section>

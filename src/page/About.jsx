@@ -329,7 +329,7 @@ export default function About() {
                             </p>
                             <div className="mt-6 border-t border-slate-200/80 pt-4">
                                 <p className="text-xs font-bold uppercase tracking-wider text-[#092a72]">Girisha Dham Management</p>
-                                <p className="text-[11px] text-[#c98b08] font-semibold">Jaipur, Rajasthan</p>
+                                <p className="text-[11px] text-[#c98b08] font-semibold">{settings.office_address}</p>
                             </div>
                         </div>
                     </div>
