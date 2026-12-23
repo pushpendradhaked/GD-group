@@ -1,8 +1,16 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Mail, MapPin, Phone, Send, CheckCircle2, ExternalLink } from "lucide-react";
 import { useSiteData } from "../context/useSiteData";
 import { submitEnquiry } from "../lib/api";
+import { safeWhatsappUrl } from "../lib/safeLinks";
 
+function isValidEmail(email) {
+    const at = email.indexOf("@");
+    if (at < 1 || at !== email.lastIndexOf("@") || /\s/.test(email)) return false;
+
+    const dot = email.indexOf(".", at + 2);
+    return dot !== -1 && dot < email.length - 1;
+}
 export default function Contact() {
     const { settings } = useSiteData();
     const [submitting, setSubmitting] = useState(false);
@@ -20,17 +28,6 @@ export default function Contact() {
         phone: "",
         email: "",
     });
-
-    // Clean initial state - no auto-prefill so fields always remain fresh and blank
-    useEffect(() => {
-        setFormData({
-            name: "",
-            phone: "",
-            email: "",
-            projectInterest: "Residential Plots",
-            message: "",
-        });
-    }, []);
 
     // Restrict phone strictly to 10 digits
     const handlePhoneChange = (e) => {
@@ -75,7 +72,8 @@ export default function Contact() {
             newErrors.phone = "अमान्य नंबर! मोबाइल नंबर 6, 7, 8 या 9 से शुरू होना चाहिए";
         }
 
-        if (formData.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+        const email = formData.email.trim();
+        if (email && !isValidEmail(email)) {
             newErrors.email = "कृपया मान्य ईमेल आईडी दर्ज करें (e.g. name@gmail.com)";
         }
 
@@ -89,7 +87,7 @@ export default function Contact() {
             await submitEnquiry({
                 name: trimmedName,
                 phone: formData.phone,
-                email: formData.email.trim() || null,
+                email: email || null,
                 project_interest: formData.projectInterest,
                 message: formData.message.trim() || null,
             });
@@ -112,7 +110,7 @@ export default function Contact() {
     return (
         <div className="bg-white text-slate-800 antialiased selection:bg-[#c98b08] selection:text-white">
             {/* Header Banner */}
-            <section className="relative overflow-hidden bg-gradient-to-b from-blue-900 via-[#062c7a] to-[#041e4a] py-10 text-white sm:py-12">
+            <section className="relative overflow-hidden bg-linear-to-b from-blue-900 via-[#062c7a] to-[#041e4a] py-10 text-white sm:py-12">
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(201,139,8,0.2),transparent_50%)]" />
                 <div className="relative mx-auto max-w-7xl px-5 text-center">
                     <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#c98b08]">
@@ -237,7 +235,7 @@ export default function Contact() {
                                             We have received your enquiry. Our senior advisor will get in touch with you shortly.
                                         </p>
                                         <a
-                                            href={`https://wa.me/${settings.whatsapp_number}?text=Hello%20Girisha%20Dham%20Group,%20I%20have%20submitted%20an%20inquiry%20regarding%20Jaipur%20projects.`}
+                                            href={safeWhatsappUrl(settings.whatsapp_number, "Hello Girisha Dham Group, I have submitted an inquiry regarding Jaipur projects.")}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#25D366] px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-[#20ba59] transition"
@@ -251,12 +249,12 @@ export default function Contact() {
                                             {/* Full Name */}
                                             <div>
                                                 <div className="flex items-center justify-between mb-1.5">
-                                                    <label className="block text-xs font-bold uppercase text-slate-700">
+                                                    <label htmlFor="contact-name" className="block text-xs font-bold uppercase text-slate-700">
                                                         Full Name *
                                                     </label>
                                                     <span className="text-[10px] text-slate-400 font-medium">Letters only</span>
                                                 </div>
-                                                <input
+                                                <input id="contact-name"
                                                     type="text"
                                                     value={formData.name}
                                                     onChange={handleNameChange}
@@ -278,7 +276,7 @@ export default function Contact() {
                                             {/* Mobile Number (Strict 10 Digits) */}
                                             <div>
                                                 <div className="flex items-center justify-between mb-1.5">
-                                                    <label className="block text-xs font-bold uppercase text-slate-700">
+                                                    <label htmlFor="contact-phone" className="block text-xs font-bold uppercase text-slate-700">
                                                         Mobile Number *
                                                     </label>
                                                     <span
@@ -298,7 +296,7 @@ export default function Contact() {
                                                     <span className="absolute left-3 z-10 flex items-center gap-1 rounded-md bg-slate-200/80 px-2 py-1 text-xs font-extrabold text-slate-700 select-none">
                                                         🇮🇳 +91
                                                     </span>
-                                                    <input
+                                                    <input id="contact-phone"
                                                         type="tel"
                                                         inputMode="numeric"
                                                         maxLength={10}
@@ -323,10 +321,10 @@ export default function Contact() {
                                         <div className="grid gap-4 sm:grid-cols-2">
                                             {/* Email Address */}
                                             <div>
-                                                <label className="block text-xs font-bold uppercase text-slate-700 mb-1.5">
+                                                <label htmlFor="contact-email" className="block text-xs font-bold uppercase text-slate-700 mb-1.5">
                                                     Email Address (Optional)
                                                 </label>
-                                                <input
+                                                <input id="contact-email"
                                                     type="email"
                                                     value={formData.email}
                                                     onChange={handleEmailChange}
@@ -345,10 +343,10 @@ export default function Contact() {
                                             </div>
 
                                             <div>
-                                                <label className="block text-xs font-bold uppercase text-slate-700 mb-1.5">
+                                                <label htmlFor="contact-interest" className="block text-xs font-bold uppercase text-slate-700 mb-1.5">
                                                     Project Interest
                                                 </label>
-                                                <select
+                                                <select id="contact-interest"
                                                     value={formData.projectInterest}
                                                     onChange={(e) => setFormData({ ...formData, projectInterest: e.target.value })}
                                                     className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-[#c98b08] focus:ring-2 focus:ring-[#c98b08]/20 bg-white cursor-pointer"
@@ -362,10 +360,10 @@ export default function Contact() {
                                         </div>
 
                                         <div>
-                                            <label className="block text-xs font-bold uppercase text-slate-700 mb-1.5">
+                                            <label htmlFor="contact-message" className="block text-xs font-bold uppercase text-slate-700 mb-1.5">
                                                 Message / Requirement
                                             </label>
-                                            <textarea
+                                            <textarea id="contact-message"
                                                 rows={4}
                                                 value={formData.message}
                                                 onChange={(e) => setFormData({ ...formData, message: e.target.value })}

@@ -10,7 +10,51 @@ import {
     ArrowRight,
 } from "lucide-react";
 import { submitBuyerLead } from "../lib/api";
+import { safeWhatsappUrl } from "../lib/safeLinks";
 import { useSiteData } from "../context/useSiteData";
+
+function getNameError(trimmedName) {
+    if (!trimmedName) return "कृपया अपना पूरा नाम दर्ज करें";
+    if (trimmedName.length < 3) return "नाम कम से कम 3 अक्षरों का होना चाहिए";
+    return "";
+}
+
+function getPhoneError(phone) {
+    if (!phone) return "कृपया 10 अंकों का मोबाइल नंबर दर्ज करें";
+    if (phone.length !== 10) return `मोबाइल नंबर 10 अंकों का होना चाहिए (अभी ${phone.length} अंक हैं)`;
+    if (!/^[6-9]\d{9}$/.test(phone)) return "अमान्य नंबर! मोबाइल नंबर 6, 7, 8 या 9 से शुरू होना चाहिए";
+    return "";
+}
+
+function getLeadSubmissionRejection(err) {
+    if (err?.status === 422) {
+        const nameErr = err.errors?.name?.[0] || "";
+        const phoneErr = err.errors?.phone?.[0] || "";
+        return {
+            fieldErrors: { name: nameErr, phone: phoneErr },
+            serverMessage: nameErr || phoneErr ? "" : (err.message || "Please check your details and try again."),
+        };
+    }
+
+    if (err?.status === 429) {
+        return {
+            fieldErrors: null,
+            serverMessage: err.message || "Too many submissions. Please wait a minute before trying again.",
+        };
+    }
+
+    return null;
+}
+
+function rememberBuyerPromptCompletion() {
+    try {
+        localStorage.removeItem("girisha_user");
+        localStorage.setItem("girisha_buyer_prompt_completed", "1");
+        window.dispatchEvent(new Event("girisha_auth_changed"));
+    } catch (err) {
+        console.error("Error saving user:", err);
+    }
+}
 
 export default function AutoLoginModal() {
     const location = useLocation();
@@ -19,6 +63,7 @@ export default function AutoLoginModal() {
     const [name, setName] = useState("");
     const [phone, setPhone] = useState("");
     const [interest, setInterest] = useState("Residential Plots");
+    const [website, setWebsite] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [submitted, setSubmitted] = useState(false);
     const [serverError, setServerError] = useState("");
@@ -44,11 +89,12 @@ export default function AutoLoginModal() {
     // Give guests 25 seconds to browse the homepage before prompting.
     useEffect(() => {
         try {
-            const storedUser = localStorage.getItem("girisha_user");
+            localStorage.removeItem("girisha_user");
+            const completedPrompt = localStorage.getItem("girisha_buyer_prompt_completed") === "1";
 
             // If on home page and not signed in, automatically open login modal
             const isHomePage = location.pathname === "/" || location.pathname === "";
-            if (isHomePage && !storedUser) {
+            if (isHomePage && !completedPrompt) {
                 const timer = setTimeout(() => {
                     setIsOpen(true);
                 }, 25_000);
@@ -64,7 +110,6 @@ export default function AutoLoginModal() {
         }
     }, [location.pathname]);
 
-    // Listen for manual trigger (e.g. from Navbar "Sign In" button or any component)
     useEffect(() => {
         const handleOpenManual = () => {
             setErrors({ name: "", phone: "" });
@@ -78,23 +123,11 @@ export default function AutoLoginModal() {
         e.preventDefault();
         setServerError("");
 
-        // Strict Validations
-        const newErrors = { name: "", phone: "" };
         const trimmedName = name.trim();
-
-        if (!trimmedName) {
-            newErrors.name = "कृपया अपना पूरा नाम दर्ज करें";
-        } else if (trimmedName.length < 3) {
-            newErrors.name = "नाम कम से कम 3 अक्षरों का होना चाहिए";
-        }
-
-        if (!phone) {
-            newErrors.phone = "कृपया 10 अंकों का मोबाइल नंबर दर्ज करें";
-        } else if (phone.length !== 10) {
-            newErrors.phone = `मोबाइल नंबर 10 अंकों का होना चाहिए (अभी ${phone.length} अंक हैं)`;
-        } else if (!/^[6-9]\d{9}$/.test(phone)) {
-            newErrors.phone = "अमान्य नंबर! मोबाइल नंबर 6, 7, 8 या 9 से शुरू होना चाहिए";
-        }
+        const newErrors = {
+            name: getNameError(trimmedName),
+            phone: getPhoneError(phone),
+        };
 
         if (newErrors.name || newErrors.phone) {
             setErrors(newErrors);
@@ -115,29 +148,24 @@ export default function AutoLoginModal() {
                 phone: userData.phone,
                 interest: userData.interest,
                 source: "modal",
+                website,
             });
         } catch (err) {
-            if (err?.status === 422 && err?.errors) {
-                setErrors({
-                    name: err.errors.name?.[0] || "",
-                    phone: err.errors.phone?.[0] || "",
-                });
-                setSubmitting(false);
+            const rejection = getLeadSubmissionRejection(err);
+            if (rejection) {
+                if (rejection.fieldErrors) setErrors(rejection.fieldErrors);
+                if (rejection.serverMessage) setServerError(rejection.serverMessage);
                 return;
             }
-            // Keep smooth UX even if backend is unreachable, while surfacing non-network info
+            
             console.error("Failed to persist buyer lead:", err);
+            setServerError("Could not complete sign in. Please try again.");
+            return;
         } finally {
             setSubmitting(false);
         }
 
-        try {
-            localStorage.setItem("girisha_user", JSON.stringify(userData));
-            window.dispatchEvent(new Event("girisha_auth_changed"));
-        } catch (err) {
-            console.error("Error saving user:", err);
-        }
-
+        rememberBuyerPromptCompletion();
         setSubmitted(true);
 
         setTimeout(() => {
@@ -155,9 +183,9 @@ export default function AutoLoginModal() {
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-xs animate-fade-in">
             {/* Compact & Ultra-Sleek Luxury Modal Card */}
-            <div className="relative w-full max-w-[360px] overflow-hidden rounded-2xl sm:rounded-3xl bg-white shadow-[0_20px_50px_rgba(2,21,51,0.35)] border border-amber-300/40 p-5 sm:p-6 transition-all duration-300">
+            <div className="relative w-full max-w-90 overflow-hidden rounded-2xl sm:rounded-3xl bg-white shadow-[0_20px_50px_rgba(2,21,51,0.35)] border border-amber-300/40 p-5 sm:p-6 transition-all duration-300">
                 {/* Top Subtle Golden Accent Line */}
-                <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-amber-400 via-[#c98b08] to-amber-500" />
+                <div className="absolute top-0 inset-x-0 h-1 bg-linear-to-r from-amber-400 via-[#c98b08] to-amber-500" />
 
                 {/* Close (X) button */}
                 <button
@@ -185,7 +213,7 @@ export default function AutoLoginModal() {
                     <div>
                         {/* Compact Header */}
                         <div className="flex items-center gap-3 pr-6">
-                            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#021533] to-[#092a72] text-[#c98b08] shadow-sm">
+                            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-linear-to-br from-[#021533] to-[#092a72] text-[#c98b08] shadow-sm">
                                 <Building2 size={20} />
                             </div>
                             <div className="min-w-0 flex-1">
@@ -209,6 +237,19 @@ export default function AutoLoginModal() {
 
                         {/* Form */}
                         <form onSubmit={handleLoginSubmit} noValidate className="mt-4 space-y-3">
+                            {/* Anti-spam honeypot field */}
+                            <div aria-hidden="true" className="sr-only">
+                                <label htmlFor="buyer-modal-website">Website</label>
+                                <input
+                                    id="buyer-modal-website"
+                                    type="text"
+                                    name="website"
+                                    tabIndex={-1}
+                                    autoComplete="off"
+                                    value={website}
+                                    onChange={(e) => setWebsite(e.target.value)}
+                                />
+                            </div>
                             {/* Full Name */}
                             <div>
                                 <div className="relative">
@@ -257,7 +298,7 @@ export default function AutoLoginModal() {
                                     <span
                                         className={`absolute right-2.5 text-[10px] font-bold select-none ${
                                             phone.length === 10
-                                                ? "text-emerald-600 font-extrabold"
+                                                ? "text-emerald-300 font-extrabold"
                                                 : "text-slate-400"
                                         }`}
                                     >
@@ -293,7 +334,7 @@ export default function AutoLoginModal() {
                             <button
                                 type="submit"
                                 disabled={submitting}
-                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#c98b08] via-[#ba8007] to-[#a06e05] py-2.5 text-xs font-bold text-white shadow-md shadow-amber-500/20 hover:brightness-105 active:scale-98 transition cursor-pointer disabled:opacity-60"
+                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-linear-to-r from-[#c98b08] via-[#ba8007] to-[#a06e05] py-2.5 text-xs font-bold text-white shadow-md shadow-amber-500/20 hover:brightness-105 active:scale-98 transition cursor-pointer disabled:opacity-60"
                             >
                                 <span>{submitting ? "Signing In..." : "Sign In & Continue"}</span>
                                 <ArrowRight size={14} />
@@ -301,26 +342,31 @@ export default function AutoLoginModal() {
 
                             {/* Fast One-Tap WhatsApp Sign In */}
                             <a
-                                href={`https://wa.me/${settings.whatsapp_number}?text=Hello%20Girisha%20Dham%20Group,%20I%20would%20like%20to%20sign%20in%20and%20view%20project%20details%20for%20${encodeURIComponent(interest)}.`}
+                                href={safeWhatsappUrl(settings.whatsapp_number, `Hello Girisha Dham Group, I would like to sign in and view project details for ${interest}.`)}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                onClick={() => {
-                                    submitBuyerLead({
-                                        name: name.trim().length >= 3 ? name.trim() : "WhatsApp Visitor",
-                                        phone: phone.length === 10 ? phone : "WhatsApp",
-                                        interest,
-                                        source: "whatsapp",
-                                    }).catch(() => {});
-                                    try {
-                                        localStorage.setItem(
-                                            "girisha_user",
-                                            JSON.stringify({ name: "WhatsApp Visitor", phone: "WhatsApp", interest })
-                                        );
-                                        window.dispatchEvent(new Event("girisha_auth_changed"));
-                                    } catch (err) {
-                                        console.error(err);
+                                onClick={async (event) => {
+                                    if (submitting) {
+                                        event.preventDefault();
+                                        return;
                                     }
-                                    setIsOpen(false);
+                                    setServerError("");
+                                    setSubmitting(true);
+                                    try {
+                                        await submitBuyerLead({
+                                            name: name.trim().length >= 3 ? name.trim() : "WhatsApp Visitor",
+                                            phone: phone.length === 10 ? phone : "WhatsApp",
+                                            interest,
+                                            source: "whatsapp",
+                                            website,
+                                        });
+                                        rememberBuyerPromptCompletion();
+                                        setIsOpen(false);
+                                    } catch (err) {
+                                        setServerError(getLeadSubmissionRejection(err)?.serverMessage || "Could not complete sign in. Please try again.");
+                                    } finally {
+                                        setSubmitting(false);
+                                    }
                                 }}
                                 className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 py-2 text-[11px] font-bold text-emerald-800 transition"
                             >

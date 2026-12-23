@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Calendar, Check, ChevronLeft, ChevronRight, Expand, MapPin, Phone, X } from "lucide-react";
 import { apiRequest, resolveMediaUrl } from "../lib/api";
+import { safeWhatsappUrl } from "../lib/safeLinks";
 
 export default function ProjectDetails({ slug, settings, onBook, fallbackProjects }) {
     const [result, setResult] = useState(null);
@@ -64,7 +65,7 @@ export default function ProjectDetails({ slug, settings, onBook, fallbackProject
                 </div>
                 <div className="min-w-0 space-y-5 p-6 sm:p-9">
                     {project.tagline && <p className="text-xs font-bold uppercase tracking-widest text-amber-300">{project.tagline}</p>}
-                    <h1 className="break-words text-3xl font-extrabold leading-tight sm:text-4xl">{title}</h1>
+                    <h1 className="wrap-break-word text-3xl font-extrabold leading-tight sm:text-4xl">{title}</h1>
                     {project.location && <p className="flex gap-2 text-sm text-blue-100"><MapPin className="shrink-0 text-amber-300" size={18} />{project.location}</p>}
                     <div className="border-t border-white/20 pt-5">
                         <p className="text-sm text-blue-100">{project.price_label || project.priceLabel || "Price"}</p>
@@ -73,7 +74,7 @@ export default function ProjectDetails({ slug, settings, onBook, fallbackProject
                     </div>
                     <div className="flex flex-wrap gap-3 text-sm font-bold">
                         <button type="button" onClick={() => onBook(project)} className="flex items-center gap-2 rounded-xl bg-amber-300 px-4 py-3 text-[#041e4a] hover:bg-amber-200"><Calendar size={17} /> Book Site Visit</button>
-                        <a className="rounded-xl border border-white/50 px-4 py-3 hover:bg-white/10" href={`https://wa.me/${settings.whatsapp_number}?text=${encodeURIComponent("Please share details for " + title)}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                        <a className="rounded-xl border border-white/50 px-4 py-3 hover:bg-white/10" href={safeWhatsappUrl(settings.whatsapp_number, "Please share details for " + title)} target="_blank" rel="noopener noreferrer">WhatsApp</a>
                     </div>
                     <a href={`tel:${settings.phone_raw}`} className="inline-flex items-center gap-2 text-sm text-blue-100 hover:underline"><Phone size={15} />{settings.phone_display}</a>
                 </div>
@@ -81,14 +82,14 @@ export default function ProjectDetails({ slug, settings, onBook, fallbackProject
             <dl className="my-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {facts.map(([label, value]) => <div key={label} className="rounded-xl border border-slate-200 bg-white p-5">
                     <dt className="text-sm text-slate-600">{label}</dt>
-                    <dd className="mt-2 break-words font-bold text-[#041e4a]">{value}</dd>
+                    <dd className="mt-2 wrap-break-word font-bold text-[#041e4a]">{value}</dd>
                 </div>)}
             </dl>
             <div className="grid gap-8 lg:grid-cols-[2fr_1fr]">
                 <div className="space-y-6">
                     {project.description && <section>
                         <h2 className="mb-3 text-2xl font-bold text-[#041e4a]">Overview</h2>
-                        <p className="whitespace-pre-line break-words leading-7 text-slate-700">{project.description}</p>
+                        <p className="whitespace-pre-line wrap-break-word leading-7 text-slate-700">{project.description}</p>
                     </section>}
                     {highlights.length > 0 && <section>
                         <h2 className="mb-3 text-2xl font-bold text-[#041e4a]">Highlights</h2>
@@ -111,7 +112,7 @@ export default function ProjectDetails({ slug, settings, onBook, fallbackProject
                         {related.map(item => (
                             <Link key={item.id} to={`/projects/${encodeURIComponent(item.slug || item.id)}`}
                                   className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm hover:shadow-lg">
-                                <div className="aspect-[16/10] overflow-hidden">
+                                <div className="aspect-16/10 overflow-hidden">
                                     <img loading="lazy" src={resolveMediaUrl(item.image || "/images/plots.jpg")} alt=""
                                          className="size-full object-cover motion-safe:transition-transform motion-safe:duration-500 group-hover:scale-105" />
                                 </div>
@@ -147,7 +148,7 @@ function PropertyGallery({ project, gallery }) {
                 {photos.map((item, i) => (
                     <button key={item.image} type="button" aria-label={`Enlarge ${item.title}`}
                             onClick={() => { setIndex(i); dialog.current.showModal(); }}
-                            className={`group relative overflow-hidden rounded-2xl bg-slate-900 ${photos.length === 1 ? "aspect-[2/1] sm:aspect-[3/1]" : "aspect-[4/3]"}`}>
+                            className={`group relative overflow-hidden rounded-2xl bg-slate-900 ${photos.length === 1 ? "aspect-2/1 sm:aspect-3/1" : "aspect-4/3"}`}>
                         <img loading="lazy" src={resolveMediaUrl(item.image)} alt={item.title}
                              className="size-full object-cover motion-safe:transition-transform motion-safe:duration-500 group-hover:scale-105" />
                         <span className="absolute bottom-3 right-3 rounded-full bg-[#041e4a]/90 p-2 text-white"><Expand size={18} /></span>

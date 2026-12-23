@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useSiteData } from "../context/useSiteData";
 import { fetchGallery, resolveMediaUrl } from "../lib/api";
+import { safeBrochureUrl, safeWhatsappUrl } from "../lib/safeLinks";
 import { getLucideIcon } from "../lib/iconMap";
 import {
     ArrowRight,
@@ -508,7 +509,7 @@ export default function Amenities() {
                         </a>
 
                         <a
-                            href={resolveMediaUrl(settings.brochure_url || "/Girisha-Dham-Group-Brochure.pdf")}
+                            href={resolveMediaUrl(safeBrochureUrl(settings.brochure_url))}
                             download="Girisha-Dham-Group-Brochure.pdf"
                             className="inline-flex items-center justify-center gap-2.5 rounded-full border-2 border-amber-400/80 bg-amber-400/20 hover:bg-amber-400 hover:text-slate-900 px-6 py-3.5 text-sm sm:text-base font-bold text-amber-300 shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-103 active:scale-98"
                         >
@@ -607,7 +608,7 @@ export default function Amenities() {
                             </div>
 
                             <a
-                                href={`https://wa.me/${settings.whatsapp_number}?text=Hello%20Girisha%20Dham%20Group,%20I%20would%20like%20to%20visit%20and%20see%20${encodeURIComponent(activePhoto.title)}.`}
+                                href={safeWhatsappUrl(settings.whatsapp_number, `Hello Girisha Dham Group, I would like to visit and see ${activePhoto.title}.`)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-[#25D366] hover:bg-[#20ba59] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-md transition"

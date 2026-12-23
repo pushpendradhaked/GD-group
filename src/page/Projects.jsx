@@ -3,6 +3,7 @@ import { useSearchParams, useParams, Link } from "react-router-dom";
 import ProjectDetails from "./ProjectDetails";
 import { useSiteData } from "../context/useSiteData";
 import { fetchProjects, resolveMediaUrl, submitSiteVisit } from "../lib/api";
+import { safeWhatsappUrl } from "../lib/safeLinks";
 import {
     ArrowRight,
     Building2,
@@ -480,59 +481,498 @@ function projectUrl(project) {
     const slug = project.slug?.trim() || project.id;
     return `/projects/${encodeURIComponent(slug)}`;
 }
+
+function normalizeProjectItem(p) {
+    return {
+        ...p,
+        priceLabel: p.price_label || p.priceLabel || "",
+        ratePerSqYd: p.rate_per_sq_yd || p.ratePerSqYd || "",
+        roadWidth: p.road_width || p.roadWidth || "",
+        highlights: Array.isArray(p.highlights) ? p.highlights : [],
+        amenities: Array.isArray(p.amenities) ? p.amenities : [],
+    };
+}
+
+function matchesProjectFilter(project, activeTab, searchQuery) {
+    if (activeTab !== "all" && project.category !== activeTab) {
+        return false;
+    }
+
+    const term = searchQuery.trim().toLowerCase();
+    if (term === "") {
+        return true;
+    }
+
+    const fields = [project.title, project.location, project.sizes, project.tagline];
+    return fields.some((value) => (value || "").toLowerCase().includes(term));
+}
+
+function getBookingNameError(trimmedName) {
+    if (!trimmedName) return "कृपया अपना पूरा नाम दर्ज करें";
+    if (trimmedName.length < 3) return "नाम कम से कम 3 अक्षरों का होना चाहिए";
+    return "";
+}
+
+function getBookingPhoneError(phone) {
+    if (!phone) return "कृपया 10 अंकों का मोबाइल नंबर दर्ज करें";
+    if (phone.length !== 10) return `मोबाइल नंबर 10 अंकों का होना चाहिए (अभी ${phone.length} अंक हैं)`;
+    if (!/^[6-9]\d{9}$/.test(phone)) return "अमान्य नंबर! मोबाइल नंबर 6, 7, 8 या 9 से शुरू होना चाहिए";
+    return "";
+}
+
+function getBookingDateError(date, todayDate) {
+    if (!date) return "कृपया विज़िट की तारीख चुनें";
+    if (date < todayDate) return "कृपया आज या आने वाले दिन की तारीख चुनें";
+    return "";
+}
+
+function validateBookingFields(bookingData, todayDate) {
+    const trimmedName = bookingData.name.trim();
+    const errors = {
+        name: getBookingNameError(trimmedName),
+        phone: getBookingPhoneError(bookingData.phone),
+        date: getBookingDateError(bookingData.date, todayDate),
+    };
+    const hasErrors = Boolean(errors.name || errors.phone || errors.date);
+    return { trimmedName, errors, hasErrors };
+}
+
+function parseVisitError(err) {
+    if (err?.status === 422 && err?.errors) {
+        const fieldErrors = {
+            name: err.errors.name?.[0] || "",
+            phone: err.errors.phone?.[0] || "",
+            date: err.errors.visit_date?.[0] || "",
+        };
+        const hasFieldErr = Boolean(fieldErrors.name || fieldErrors.phone || fieldErrors.date);
+        return {
+            fieldErrors,
+            serverMessage: hasFieldErr ? "" : (err.message || "Unable to book site visit right now. Please try again."),
+        };
+    }
+
+    return {
+        fieldErrors: null,
+        serverMessage: err?.message || "Unable to book site visit right now. Please try again.",
+    };
+}
+
+function cleanIndianDigits(raw) {
+    let val = raw.replace(/\D/g, "");
+    if (val.startsWith("91") && val.length > 10) val = val.slice(2);
+    if (val.startsWith("0")) val = val.slice(1);
+    return val.slice(0, 10);
+}
+
+function bookingInputBorder(hasError) {
+    return hasError
+        ? "border-red-400 focus:border-red-500 focus:ring-red-200 bg-red-50/20"
+        : "border-slate-200 focus:border-[#c98b08] focus:ring-[#c98b08]/20";
+}
+
+function BookingFieldError({ message }) {
+    if (!message) return null;
+    return (
+        <p className="mt-1 text-[11px] font-semibold text-red-500 pl-1 animate-fade-in">
+            ⚠️ {message}
+        </p>
+    );
+}
+
+function ProjectGridCard({ project, settings, onBook }) {
+    const roadLabel = project.roadWidth ? `${project.roadWidth.split(" ")[0]} Wide` : "Standard Road";
+
+    return (
+        <article
+            id={project.id}
+            className="group flex flex-col justify-between overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-md transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl scroll-mt-32"
+        >
+            <div>
+                <div className="relative aspect-16/10 w-full overflow-hidden bg-slate-900">
+                    <img
+                        src={resolveMediaUrl(project.image)}
+                        alt={project.title}
+                        className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-108"
+                    />
+                    <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
+
+                    <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-[#092a72]/90 px-3 py-0.5 text-[11px] font-bold text-amber-300 shadow-md backdrop-blur-md">
+                        <Sparkles size={11} className="text-[#c98b08]" />
+                        <span className="truncate max-w-40">{project.badge}</span>
+                    </div>
+
+                    <div className="absolute top-3 right-3 z-10 rounded-full bg-emerald-500/90 text-white px-2.5 py-0.5 text-[10px] font-bold shadow-md backdrop-blur-md">
+                        {project.status}
+                    </div>
+
+                    <div className="absolute bottom-3 inset-x-3 z-10 flex items-end justify-between text-white">
+                        <div>
+                            <p className="text-[10px] uppercase tracking-wider text-amber-300 font-semibold leading-tight">
+                                {project.priceLabel}
+                            </p>
+                            <p className="font-heading text-xl sm:text-2xl font-black text-white drop-shadow-md leading-tight">
+                                {project.price}
+                            </p>
+                            <p className="text-[10px] text-slate-200 font-medium">
+                                {project.ratePerSqYd}
+                            </p>
+                        </div>
+                        <span className="rounded-lg bg-white/20 px-2 py-0.5 text-[10px] font-bold backdrop-blur-md">
+                            RERA Verified
+                        </span>
+                    </div>
+                </div>
+
+                <div className="p-5">
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <span className="font-extrabold uppercase tracking-wider text-[#c98b08] truncate max-w-42.5">
+                            {project.tagline}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-semibold text-slate-500 shrink-0">
+                            <MapPin size={12} className="text-[#092a72]" /> {project.location?.split(",")[0]}
+                        </span>
+                    </div>
+
+                    <h3 className="mt-1.5 text-lg font-black text-[#092a72] leading-tight group-hover:text-[#c98b08] transition-colors">
+                        <Link to={projectUrl(project)}>{project.title}</Link>
+                    </h3>
+
+                    <div className="mt-3.5 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-2.5 border border-slate-200/80 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-amber-100 text-[#c98b08]">
+                                <Ruler size={14} />
+                            </div>
+                            <div className="min-w-0">
+                                <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Configurations</p>
+                                <p className="text-[11px] font-bold text-slate-800 truncate">{project.sizes?.split("(")[0]}</p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 min-w-0">
+                            <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-blue-100 text-[#092a72]">
+                                <Building2 size={14} />
+                            </div>
+                            <div className="min-w-0">
+                                <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Road Width</p>
+                                <p className="text-[11px] font-bold text-slate-800 truncate">{roadLabel}</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="mt-3 space-y-1.5 text-xs text-slate-600">
+                        {project.highlights.slice(0, 2).map((h) => (
+                            <div key={`${project.id}-${h}`} className="flex items-start gap-1.5 text-[11px]">
+                                <CheckCircle2 size={13} className="text-emerald-600 shrink-0 mt-0.5" />
+                                <span className="line-clamp-1">{h}</span>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-1">
+                        {project.amenities.slice(0, 3).map((a) => (
+                            <span
+                                key={a}
+                                className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                            >
+                                ✓ {a}
+                            </span>
+                        ))}
+                        {project.amenities.length > 3 && (
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                                +{project.amenities.length - 3}
+                            </span>
+                        )}
+                    </div>
+                </div>
+            </div>
+
+            <Link
+                to={projectUrl(project)}
+                aria-label={`View details for ${project.title}`}
+                className="mx-5 mt-auto flex items-center justify-between rounded-xl bg-amber-100 px-4 py-3 text-sm font-bold text-[#041e4a] hover:bg-amber-200"
+            >
+                View Details <ArrowRight size={17} />
+            </Link>
+
+            <div className="p-5 pt-0 border-t border-slate-100 mt-2">
+                <div className="pt-3 grid grid-cols-2 gap-2">
+                    <button
+                        type="button"
+                        onClick={() => onBook(project)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#092a72] hover:bg-[#071f55] py-2.5 text-xs font-bold text-white shadow-sm transition active:scale-98 cursor-pointer"
+                    >
+                        <Calendar size={13} />
+                        <span>Book Visit</span>
+                    </button>
+
+                    <a
+                        href={safeWhatsappUrl(settings.whatsapp_number, `Hello Girisha Dham Group, I am interested in ${project.title}.`)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#20ba59] py-2.5 text-xs font-bold text-white shadow-sm transition active:scale-98"
+                    >
+                        <span>WhatsApp</span>
+                    </a>
+                </div>
+
+                <div className="mt-2 flex items-center justify-center text-xs pt-1">
+                    <a
+                        href={`tel:${settings.phone_raw}`}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#c98b08] hover:text-[#b07907] transition"
+                    >
+                        <Phone size={13} />
+                        <span>Direct Helpline: {settings.phone_display}</span>
+                    </a>
+                </div>
+            </div>
+        </article>
+    );
+}
+
+function SiteVisitConfirmation({ project, settings, onClose }) {
+    return (
+        <div className="py-8 text-center animate-fade-in">
+            <div className="mx-auto grid size-14 place-items-center rounded-full bg-emerald-100 text-emerald-600 mb-4 shadow-sm">
+                <CheckCircle2 size={32} />
+            </div>
+            <h4 className="text-2xl font-black text-[#092a72]">
+                Site Visit Confirmed!
+            </h4>
+            <p className="mt-2 text-sm text-slate-600 max-w-md mx-auto">
+                Your complimentary VIP site visit has been successfully booked. Our senior property consultant will call you shortly to coordinate your pickup.
+            </p>
+            <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+                <a
+                    href={safeWhatsappUrl(settings.whatsapp_number, `Hello Girisha Dham Group, I have booked a site visit for ${project?.title || "Project"}.`)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#25D366] px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-[#20ba59] transition"
+                >
+                    Connect on WhatsApp
+                </a>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                >
+                    Close
+                </button>
+            </div>
+        </div>
+    );
+}
+
+function SiteVisitModal({ project, settings, onClose }) {
+    const [submitting, setSubmitting] = useState(false);
+    const [submitted, setSubmitted] = useState(false);
+    const [serverError, setServerError] = useState("");
+    const [bookingData, setBookingData] = useState({ name: "", phone: "", date: "", website: "" });
+    const [bookingErrors, setBookingErrors] = useState({ name: "", phone: "", date: "" });
+
+    const todayDate = new Date().toISOString().split("T")[0];
+
+    const updateField = (field, value) => {
+        setBookingData((prev) => ({ ...prev, [field]: value }));
+        setBookingErrors((prev) => (prev[field] ? { ...prev, [field]: "" } : prev));
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setServerError("");
+
+        const { trimmedName, errors, hasErrors } = validateBookingFields(bookingData, todayDate);
+        if (hasErrors) {
+            setBookingErrors(errors);
+            return;
+        }
+
+        setSubmitting(true);
+        try {
+            await submitSiteVisit({
+                project_id: typeof project?.id === "number" ? project.id : undefined,
+                project_slug: project?.slug || (typeof project?.id === "string" ? project.id : undefined),
+                project_title: project?.title || "Girisha Dham Project",
+                name: trimmedName,
+                phone: bookingData.phone,
+                visit_date: bookingData.date,
+                website: bookingData.website,
+            });
+            setSubmitted(true);
+        } catch (err) {
+            const parsed = parseVisitError(err);
+            if (parsed.fieldErrors) setBookingErrors(parsed.fieldErrors);
+            if (parsed.serverMessage) setServerError(parsed.serverMessage);
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
+            <div className="relative w-full max-w-lg rounded-3xl bg-white p-6 sm:p-8 shadow-2xl border border-slate-200">
+                <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close Modal"
+                    className="absolute top-5 right-5 grid size-9 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-900 transition cursor-pointer"
+                >
+                    <X size={18} />
+                </button>
+
+                {submitted ? (
+                    <SiteVisitConfirmation project={project} settings={settings} onClose={onClose} />
+                ) : (
+                    <div>
+                        <div className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-bold text-[#c98b08] mb-3">
+                            <Sparkles size={13} /> COMPLIMENTARY SITE TOUR
+                        </div>
+                        <h3 className="text-2xl font-black text-[#092a72]">
+                            Book Site Visit: {project?.title}
+                        </h3>
+                        <p className="mt-1 text-xs sm:text-sm text-slate-600">
+                            Enjoy free AC cab pickup &amp; drop from anywhere in Jaipur, guided by our senior real estate consultants.
+                        </p>
+
+                        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+                            <div aria-hidden="true" className="sr-only">
+                                <label htmlFor="visit-modal-website">Website</label>
+                                <input
+                                    id="visit-modal-website"
+                                    type="text"
+                                    name="website"
+                                    tabIndex={-1}
+                                    autoComplete="off"
+                                    value={bookingData.website}
+                                    onChange={(e) => setBookingData((prev) => ({ ...prev, website: e.target.value }))}
+                                />
+                            </div>
+
+                            <div>
+                                <div className="flex items-center justify-between mb-1">
+                                    <label htmlFor="visit-modal-name" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                                        Your Full Name *
+                                    </label>
+                                    <span className="text-[10px] text-slate-400 font-medium">Letters only</span>
+                                </div>
+                                <input
+                                    id="visit-modal-name"
+                                    type="text"
+                                    placeholder="e.g. Rahul Sharma"
+                                    value={bookingData.name}
+                                    onChange={(e) => updateField("name", e.target.value.replace(/[^a-zA-Z\s.]/g, ""))}
+                                    maxLength={45}
+                                    className={`w-full rounded-xl border px-4 py-3 text-sm text-slate-900 focus:outline-none focus:ring-2 transition ${bookingInputBorder(bookingErrors.name)}`}
+                                />
+                                <BookingFieldError message={bookingErrors.name} />
+                            </div>
+
+                            <div>
+                                <div className="flex items-center justify-between mb-1">
+                                    <label htmlFor="visit-modal-phone" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                                        Phone / WhatsApp Number *
+                                    </label>
+                                    <span
+                                        className={`text-[11px] font-bold select-none ${
+                                            bookingData.phone.length === 10
+                                                ? "text-emerald-600 font-extrabold"
+                                                : "text-slate-400"
+                                        }`}
+                                    >
+                                        {bookingData.phone.length === 10
+                                            ? "✓ 10/10 Digits"
+                                            : `${bookingData.phone.length}/10 Digits`}
+                                    </span>
+                                </div>
+                                <div className="relative flex items-center">
+                                    <span className="absolute left-3 z-10 flex items-center gap-1 rounded-md bg-slate-200/80 px-2 py-1 text-xs font-extrabold text-slate-700 select-none">
+                                        🇮🇳 +91
+                                    </span>
+                                    <input
+                                        id="visit-modal-phone"
+                                        type="tel"
+                                        inputMode="numeric"
+                                        maxLength={10}
+                                        placeholder="10-digit mobile number"
+                                        value={bookingData.phone}
+                                        onChange={(e) => updateField("phone", cleanIndianDigits(e.target.value))}
+                                        className={`w-full rounded-xl border pl-20 pr-4 py-3 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 font-medium transition ${bookingInputBorder(bookingErrors.phone)}`}
+                                    />
+                                </div>
+                                <BookingFieldError message={bookingErrors.phone} />
+                            </div>
+
+                            <div>
+                                <div className="flex items-center justify-between mb-1">
+                                    <label htmlFor="visit-modal-date" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                                        Preferred Visit Date *
+                                    </label>
+                                    <span className="text-[10px] text-slate-400 font-medium">Today or future date</span>
+                                </div>
+                                <input
+                                    id="visit-modal-date"
+                                    type="date"
+                                    min={todayDate}
+                                    value={bookingData.date}
+                                    onChange={(e) => updateField("date", e.target.value)}
+                                    className={`w-full rounded-xl border px-4 py-3 text-sm text-slate-900 focus:outline-none focus:ring-2 transition ${bookingInputBorder(bookingErrors.date)}`}
+                                />
+                                <BookingFieldError message={bookingErrors.date} />
+                            </div>
+
+                            {serverError && (
+                                <p className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                                    ⚠️ {serverError}
+                                </p>
+                            )}
+
+                            <button
+                                type="submit"
+                                disabled={submitting}
+                                className="mt-2 w-full rounded-xl bg-[#c98b08] py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-[#b07907] cursor-pointer active:scale-98 disabled:opacity-60"
+                            >
+                                {submitting ? "Booking Site Visit..." : "Confirm My Free Site Visit"}
+                            </button>
+
+                            <p className="text-[11px] text-center text-slate-500">
+                                🔒 Zero spam guarantee. We will never share your contact details.
+                            </p>
+                        </form>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function hydrateProjectsFromResponse(res, setProjectsData, setCategoriesData) {
+    if (Array.isArray(res.data)) {
+        setProjectsData(res.data.map(normalizeProjectItem));
+    }
+    if (Array.isArray(res.categories) && res.categories.length > 0) {
+        setCategoriesData([
+            { id: "all", label: "All Projects" },
+            ...res.categories.map((c) => ({ id: c.slug, label: c.title })),
+        ]);
+    }
+}
+
 export default function Projects() {
     const { settings } = useSiteData();
     const [searchParams, setSearchParams] = useSearchParams();
-    const categoryParam = searchParams.get("category") || "all";
+    const activeTab = searchParams.get("category") || "all";
     const { slug } = useParams();
-    const activeTab = categoryParam;
     const [searchQuery, setSearchQuery] = useState("");
     const [projectsData, setProjectsData] = useState(fallbackProjects);
     const [categoriesData, setCategoriesData] = useState(categoryTabs);
-
-    // Modal state for "Book Free Site Visit"
     const [modalOpen, setModalOpen] = useState(false);
     const [selectedProject, setSelectedProject] = useState(null);
-    const [bookingSubmitting, setBookingSubmitting] = useState(false);
-    const [bookingSubmitted, setBookingSubmitted] = useState(false);
-    const [bookingServerError, setBookingServerError] = useState("");
-    const [bookingData, setBookingData] = useState({
-        name: "",
-        phone: "",
-        date: "",
-    });
-    const [bookingErrors, setBookingErrors] = useState({
-        name: "",
-        phone: "",
-        date: "",
-    });
-
-    const todayDate = new Date().toISOString().split("T")[0];
 
     useEffect(() => {
         let active = true;
         if (slug) return;
         fetchProjects()
             .then((res) => {
-                if (!active) return;
-                if (Array.isArray(res.data)) {
-                    setProjectsData(
-                        res.data.map((p) => ({
-                            ...p,
-                            priceLabel: p.price_label || p.priceLabel || "",
-                            ratePerSqYd: p.rate_per_sq_yd || p.ratePerSqYd || "",
-                            roadWidth: p.road_width || p.roadWidth || "",
-                            highlights: Array.isArray(p.highlights) ? p.highlights : [],
-                            amenities: Array.isArray(p.amenities) ? p.amenities : [],
-                        }))
-                    );
-                }
-                if (Array.isArray(res.categories) && res.categories.length > 0) {
-                    setCategoriesData([
-                        { id: "all", label: "All Projects" },
-                        ...res.categories.map((c) => ({ id: c.slug, label: c.title })),
-                    ]);
-                }
+                if (active) hydrateProjectsFromResponse(res, setProjectsData, setCategoriesData);
             })
             .catch(() => {
                 // Keep fallbackProjects if API is temporarily unavailable
@@ -542,120 +982,19 @@ export default function Projects() {
         };
     }, [slug]);
 
-    // Restrict phone strictly to 10 digits
-    const handleBookingPhoneChange = (e) => {
-        let val = e.target.value.replace(/\D/g, "");
-        if (val.startsWith("91") && val.length > 10) val = val.slice(2);
-        if (val.startsWith("0")) val = val.slice(1);
-        val = val.slice(0, 10);
-        setBookingData((prev) => ({ ...prev, phone: val }));
-        if (bookingErrors.phone) setBookingErrors((prev) => ({ ...prev, phone: "" }));
-    };
-
-    // Restrict name to alphabets and spaces only
-    const handleBookingNameChange = (e) => {
-        const val = e.target.value.replace(/[^a-zA-Z\s.]/g, "");
-        setBookingData((prev) => ({ ...prev, name: val }));
-        if (bookingErrors.name) setBookingErrors((prev) => ({ ...prev, name: "" }));
-    };
-
-    // Date change
-    const handleBookingDateChange = (e) => {
-        setBookingData((prev) => ({ ...prev, date: e.target.value }));
-        if (bookingErrors.date) setBookingErrors((prev) => ({ ...prev, date: "" }));
-    };
-
     const handleTabChange = (tabId) => {
         setSearchParams(tabId === "all" ? {} : { category: tabId });
     };
 
     const openSiteVisitModal = (project) => {
         setSelectedProject(project);
-        setBookingSubmitted(false);
-        setBookingServerError("");
-        setBookingErrors({ name: "", phone: "", date: "" });
-
-        // Always keep all fields completely blank - no pre-filled name, phone or date
-        setBookingData({
-            name: "",
-            phone: "",
-            date: "",
-        });
-
         setModalOpen(true);
     };
 
-    const handleBookingSubmit = async (e) => {
-        e.preventDefault();
-        setBookingServerError("");
-
-        const newErrors = { name: "", phone: "", date: "" };
-        const trimmedName = bookingData.name.trim();
-
-        if (!trimmedName) {
-            newErrors.name = "कृपया अपना पूरा नाम दर्ज करें";
-        } else if (trimmedName.length < 3) {
-            newErrors.name = "नाम कम से कम 3 अक्षरों का होना चाहिए";
-        }
-
-        if (!bookingData.phone) {
-            newErrors.phone = "कृपया 10 अंकों का मोबाइल नंबर दर्ज करें";
-        } else if (bookingData.phone.length !== 10) {
-            newErrors.phone = `मोबाइल नंबर 10 अंकों का होना चाहिए (अभी ${bookingData.phone.length} अंक हैं)`;
-        } else if (!/^[6-9]\d{9}$/.test(bookingData.phone)) {
-            newErrors.phone = "अमान्य नंबर! मोबाइल नंबर 6, 7, 8 या 9 से शुरू होना चाहिए";
-        }
-
-        if (!bookingData.date) {
-            newErrors.date = "कृपया विज़िट की तारीख चुनें";
-        } else if (bookingData.date < todayDate) {
-            newErrors.date = "कृपया आज या आने वाले दिन की तारीख चुनें";
-        }
-
-        if (newErrors.name || newErrors.phone || newErrors.date) {
-            setBookingErrors(newErrors);
-            return;
-        }
-
-        setBookingSubmitting(true);
-        try {
-            await submitSiteVisit({
-                project_id: typeof selectedProject?.id === "number" ? selectedProject.id : undefined,
-                project_slug: selectedProject?.slug || (typeof selectedProject?.id === "string" ? selectedProject.id : undefined),
-                project_title: selectedProject?.title || "Girisha Dham Project",
-                name: trimmedName,
-                phone: bookingData.phone,
-                visit_date: bookingData.date,
-            });
-            setBookingSubmitted(true);
-        } catch (err) {
-            if (err?.status === 422 && err?.errors) {
-                setBookingErrors({
-                    name: err.errors.name?.[0] || "",
-                    phone: err.errors.phone?.[0] || "",
-                    date: err.errors.visit_date?.[0] || "",
-                });
-            } else {
-                setBookingServerError(err?.message || "Unable to book site visit right now. Please try again.");
-            }
-        } finally {
-            setBookingSubmitting(false);
-        }
-    };
-
-    // Filter projects based on active tab and search query
-    const filteredProjects = useMemo(() => {
-        return projectsData.filter((p) => {
-            const matchesTab = activeTab === "all" || p.category === activeTab;
-            const matchesSearch =
-                searchQuery.trim() === "" ||
-                (p.title || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (p.location || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (p.sizes || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (p.tagline || "").toLowerCase().includes(searchQuery.toLowerCase());
-            return matchesTab && matchesSearch;
-        });
-    }, [projectsData, activeTab, searchQuery]);
+    const filteredProjects = useMemo(
+        () => projectsData.filter((p) => matchesProjectFilter(p, activeTab, searchQuery)),
+        [projectsData, activeTab, searchQuery]
+    );
 
     return (
         <div className="bg-slate-50 text-slate-800 antialiased selection:bg-[#c98b08] selection:text-white">
@@ -664,7 +1003,7 @@ export default function Projects() {
                     fallbackProjects={fallbackProjects} />
             ) : (<>
             {/* Header Hero Banner */}
-            <section className="relative overflow-hidden bg-gradient-to-b from-[#021533] via-[#052c77] to-[#031d4e] py-10 text-white sm:py-12">
+            <section className="relative overflow-hidden bg-linear-to-b from-[#021533] via-[#052c77] to-[#031d4e] py-10 text-white sm:py-12">
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(201,139,8,0.22),transparent_55%)]" />
                 <div className="relative mx-auto max-w-7xl px-5 text-center">
                     <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#c98b08]">
@@ -789,166 +1128,22 @@ export default function Projects() {
                         /* Project Cards (3-Column Grid) */
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
                             {filteredProjects.map((project) => (
-                                <article
+                                <ProjectGridCard
                                     key={project.id}
-                                    id={project.id}
-                                    className="group flex flex-col justify-between overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-md transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl scroll-mt-32"
-                                >
-                                    <div>
-                                        {/* Top Image with Badges */}
-                                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-900">
-                                            <img
-                                                src={resolveMediaUrl(project.image)}
-                                                alt={project.title}
-                                                className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-108"
-                                            />
-                                            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
-
-                                            {/* Top Left Badge */}
-                                            <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-[#092a72]/90 px-3 py-0.5 text-[11px] font-bold text-amber-300 shadow-md backdrop-blur-md">
-                                                <Sparkles size={11} className="text-[#c98b08]" />
-                                                <span className="truncate max-w-[160px]">{project.badge}</span>
-                                            </div>
-
-                                            {/* Top Right Status Pill */}
-                                            <div className="absolute top-3 right-3 z-10 rounded-full bg-emerald-500/90 text-white px-2.5 py-0.5 text-[10px] font-bold shadow-md backdrop-blur-md">
-                                                {project.status}
-                                            </div>
-
-                                            {/* Bottom Overlay Price on Image */}
-                                            <div className="absolute bottom-3 inset-x-3 z-10 flex items-end justify-between text-white">
-                                                <div>
-                                                    <p className="text-[10px] uppercase tracking-wider text-amber-300 font-semibold leading-tight">
-                                                        {project.priceLabel}
-                                                    </p>
-                                                    <p className="font-heading text-xl sm:text-2xl font-black text-white drop-shadow-md leading-tight">
-                                                        {project.price}
-                                                    </p>
-                                                    <p className="text-[10px] text-slate-200 font-medium">
-                                                        {project.ratePerSqYd}
-                                                    </p>
-                                                </div>
-                                                <span className="rounded-lg bg-white/20 px-2 py-0.5 text-[10px] font-bold backdrop-blur-md">
-                                                    RERA Verified
-                                                </span>
-                                            </div>
-                                        </div>
-
-                                        {/* Card Body */}
-                                        <div className="p-5">
-                                            {/* Tagline & Location */}
-                                            <div className="flex items-center justify-between gap-1 text-[11px]">
-                                                <span className="font-extrabold uppercase tracking-wider text-[#c98b08] truncate max-w-[170px]">
-                                                    {project.tagline}
-                                                </span>
-                                                <span className="inline-flex items-center gap-1 font-semibold text-slate-500 shrink-0">
-                                                    <MapPin size={12} className="text-[#092a72]" /> {project.location?.split(",")[0]}
-                                                </span>
-                                            </div>
-
-                                            {/* Project Title */}
-                                            <h3 className="mt-1.5 text-lg font-black text-[#092a72] leading-tight group-hover:text-[#c98b08] transition-colors">
-                                                <Link to={projectUrl(project)}>{project.title}</Link>
-                                            </h3>
-
-                                            {/* Quick Specs Box */}
-                                            <div className="mt-3.5 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-2.5 border border-slate-200/80 text-xs">
-                                                <div className="flex items-center gap-2 min-w-0">
-                                                    <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-amber-100 text-[#c98b08]">
-                                                        <Ruler size={14} />
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Configurations</p>
-                                                        <p className="text-[11px] font-bold text-slate-800 truncate">{project.sizes?.split("(")[0]}</p>
-                                                    </div>
-                                                </div>
-
-                                                <div className="flex items-center gap-2 min-w-0">
-                                                    <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-blue-100 text-[#092a72]">
-                                                        <Building2 size={14} />
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Road Width</p>
-                                                        <p className="text-[11px] font-bold text-slate-800 truncate">{project.roadWidth.split(" ")[0]} Wide</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            {/* Key Highlights (2 points) */}
-                                            <div className="mt-3 space-y-1.5 text-xs text-slate-600">
-                                                {project.highlights.slice(0, 2).map((h, i) => (
-                                                    <div key={i} className="flex items-start gap-1.5 text-[11px]">
-                                                        <CheckCircle2 size={13} className="text-emerald-600 shrink-0 mt-0.5" />
-                                                        <span className="line-clamp-1">{h}</span>
-                                                    </div>
-                                                ))}
-                                            </div>
-
-                                            {/* Amenity Pills */}
-                                            <div className="mt-3 flex flex-wrap gap-1">
-                                                {project.amenities.slice(0, 3).map((a) => (
-                                                    <span
-                                                        key={a}
-                                                        className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
-                                                    >
-                                                        ✓ {a}
-                                                    </span>
-                                                ))}
-                                                {project.amenities.length > 3 && (
-                                                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
-                                                        +{project.amenities.length - 3}
-                                                    </span>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <Link to={projectUrl(project)}
-                                          aria-label={`View details for ${project.title}`}
-                                          className="mx-5 mt-auto flex items-center justify-between rounded-xl bg-amber-100 px-4 py-3 text-sm font-bold text-[#041e4a] hover:bg-amber-200">
-                                        View Details <ArrowRight size={17} />
-                                    </Link>
-                                    {/* Card Action Buttons (Footer) */}
-                                    <div className="p-5 pt-0 border-t border-slate-100 mt-2">
-                                        <div className="pt-3 grid grid-cols-2 gap-2">
-                                            <button
-                                                type="button"
-                                                onClick={() => openSiteVisitModal(project)}
-                                                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#092a72] hover:bg-[#071f55] py-2.5 text-xs font-bold text-white shadow-sm transition active:scale-98 cursor-pointer"
-                                            >
-                                                <Calendar size={13} />
-                                                <span>Book Visit</span>
-                                            </button>
-
-                                            <a
-                                                href={`https://wa.me/${settings.whatsapp_number}?text=Hello%20Girisha%20Dham%20Group,%20I%20am%20interested%20in%20${encodeURIComponent(project.title)}.`}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#20ba59] py-2.5 text-xs font-bold text-white shadow-sm transition active:scale-98"
-                                            >
-                                                <span>WhatsApp</span>
-                                            </a>
-                                        </div>
-
-                                        <div className="mt-2 flex items-center justify-center text-xs pt-1">
-                                            <a
-                                                href={`tel:${settings.phone_raw}`}
-                                                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#c98b08] hover:text-[#b07907] transition"
-                                            >
-                                                <Phone size={13} />
-                                                <span>Direct Helpline: {settings.phone_display}</span>
-                                            </a>
-                                        </div>
-                                    </div>
-                                </article>
+                                    project={project}
+                                    settings={settings}
+                                    onBook={openSiteVisitModal}
+                                />
                             ))}
                         </div>
+
+
                     )}
                 </div>
             </section>
 
             {/* Official Bank Approval Strip */}
-            <section className="bg-gradient-to-r from-[#031533] via-[#062c7a] to-[#041e4a] py-8 sm:py-10 text-white">
+            <section className="bg-linear-to-r from-[#031533] via-[#062c7a] to-[#041e4a] py-8 sm:py-10 text-white">
                 <div className="mx-auto max-w-7xl px-5">
                     <div className="text-center max-w-3xl mx-auto mb-6">
                         <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#c98b08]">
@@ -977,179 +1172,11 @@ export default function Projects() {
 
             {/* Free Guided Site Visit Booking Modal */}
             {modalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-                    <div className="relative w-full max-w-lg rounded-3xl bg-white p-6 sm:p-8 shadow-2xl border border-slate-200">
-                        {/* Close button */}
-                        <button
-                            type="button"
-                            onClick={() => setModalOpen(false)}
-                            aria-label="Close Modal"
-                            className="absolute top-5 right-5 grid size-9 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-900 transition cursor-pointer"
-                        >
-                            <X size={18} />
-                        </button>
-
-                        {bookingSubmitted ? (
-                            <div className="py-8 text-center animate-fade-in">
-                                <div className="mx-auto grid size-14 place-items-center rounded-full bg-emerald-100 text-emerald-600 mb-4 shadow-sm">
-                                    <CheckCircle2 size={32} />
-                                </div>
-                                <h4 className="text-2xl font-black text-[#092a72]">
-                                    Site Visit Confirmed!
-                                </h4>
-                                <p className="mt-2 text-sm text-slate-600 max-w-md mx-auto">
-                                    Your complimentary VIP site visit has been successfully booked. Our senior property consultant will call you shortly to coordinate your pickup.
-                                </p>
-                                <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
-                                    <a
-                                        href={`https://wa.me/${settings.whatsapp_number}?text=Hello%20Girisha%20Dham%20Group,%20I%20have%20booked%20a%20site%20visit%20for%20${encodeURIComponent(selectedProject?.title || "Project")}.`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-2 rounded-xl bg-[#25D366] px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-[#20ba59] transition"
-                                    >
-                                        Connect on WhatsApp
-                                    </a>
-                                    <button
-                                        type="button"
-                                        onClick={() => setModalOpen(false)}
-                                        className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
-                                    >
-                                        Close
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div>
-                                <div className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-bold text-[#c98b08] mb-3">
-                                    <Sparkles size={13} /> COMPLIMENTARY SITE TOUR
-                                </div>
-                                <h3 className="text-2xl font-black text-[#092a72]">
-                                    Book Site Visit: {selectedProject?.title}
-                                </h3>
-                                <p className="mt-1 text-xs sm:text-sm text-slate-600">
-                                    Enjoy free AC cab pickup &amp; drop from anywhere in Jaipur, guided by our senior real estate consultants.
-                                </p>
-
-                                <form onSubmit={handleBookingSubmit} noValidate className="mt-6 space-y-4">
-                                    {/* Full Name */}
-                                    <div>
-                                        <div className="flex items-center justify-between mb-1">
-                                            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                                                Your Full Name *
-                                            </label>
-                                            <span className="text-[10px] text-slate-400 font-medium">Letters only</span>
-                                        </div>
-                                        <input
-                                            type="text"
-                                            placeholder="e.g. Rahul Sharma"
-                                            value={bookingData.name}
-                                            onChange={handleBookingNameChange}
-                                            maxLength={45}
-                                            className={`w-full rounded-xl border px-4 py-3 text-sm text-slate-900 focus:outline-none focus:ring-2 transition ${
-                                                bookingErrors.name
-                                                    ? "border-red-400 focus:border-red-500 focus:ring-red-200 bg-red-50/20"
-                                                    : "border-slate-200 focus:border-[#c98b08] focus:ring-[#c98b08]/20"
-                                            }`}
-                                        />
-                                        {bookingErrors.name && (
-                                            <p className="mt-1 text-[11px] font-semibold text-red-500 pl-1 animate-fade-in">
-                                                ⚠️ {bookingErrors.name}
-                                            </p>
-                                        )}
-                                    </div>
-
-                                    {/* Phone Number (Strict 10 Digits) */}
-                                    <div>
-                                        <div className="flex items-center justify-between mb-1">
-                                            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                                                Phone / WhatsApp Number *
-                                            </label>
-                                            <span
-                                                className={`text-[11px] font-bold select-none ${
-                                                    bookingData.phone.length === 10
-                                                        ? "text-emerald-600 font-extrabold"
-                                                        : "text-slate-400"
-                                                }`}
-                                            >
-                                                {bookingData.phone.length === 10
-                                                    ? "✓ 10/10 Digits"
-                                                    : `${bookingData.phone.length}/10 Digits`}
-                                            </span>
-                                        </div>
-                                        <div className="relative flex items-center">
-                                            {/* +91 Country Badge */}
-                                            <span className="absolute left-3 z-10 flex items-center gap-1 rounded-md bg-slate-200/80 px-2 py-1 text-xs font-extrabold text-slate-700 select-none">
-                                                🇮🇳 +91
-                                            </span>
-                                            <input
-                                                type="tel"
-                                                inputMode="numeric"
-                                                maxLength={10}
-                                                placeholder="10-digit mobile number"
-                                                value={bookingData.phone}
-                                                onChange={handleBookingPhoneChange}
-                                                className={`w-full rounded-xl border pl-20 pr-4 py-3 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 font-medium transition ${
-                                                    bookingErrors.phone
-                                                        ? "border-red-400 focus:border-red-500 focus:ring-red-200 bg-red-50/20"
-                                                        : "border-slate-200 focus:border-[#c98b08] focus:ring-[#c98b08]/20"
-                                                }`}
-                                            />
-                                        </div>
-                                        {bookingErrors.phone && (
-                                            <p className="mt-1 text-[11px] font-semibold text-red-500 pl-1 animate-fade-in">
-                                                ⚠️ {bookingErrors.phone}
-                                            </p>
-                                        )}
-                                    </div>
-
-                                    {/* Preferred Visit Date */}
-                                    <div>
-                                        <div className="flex items-center justify-between mb-1">
-                                            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                                                Preferred Visit Date *
-                                            </label>
-                                            <span className="text-[10px] text-slate-400 font-medium">Today or future date</span>
-                                        </div>
-                                        <input
-                                            type="date"
-                                            min={todayDate}
-                                            value={bookingData.date}
-                                            onChange={handleBookingDateChange}
-                                            className={`w-full rounded-xl border px-4 py-3 text-sm text-slate-900 focus:outline-none focus:ring-2 transition ${
-                                                bookingErrors.date
-                                                    ? "border-red-400 focus:border-red-500 focus:ring-red-200 bg-red-50/20"
-                                                    : "border-slate-200 focus:border-[#c98b08] focus:ring-[#c98b08]/20"
-                                            }`}
-                                        />
-                                        {bookingErrors.date && (
-                                            <p className="mt-1 text-[11px] font-semibold text-red-500 pl-1 animate-fade-in">
-                                                ⚠️ {bookingErrors.date}
-                                            </p>
-                                        )}
-                                    </div>
-
-                                    {bookingServerError && (
-                                        <p className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
-                                            ⚠️ {bookingServerError}
-                                        </p>
-                                    )}
-
-                                    <button
-                                        type="submit"
-                                        disabled={bookingSubmitting}
-                                        className="mt-2 w-full rounded-xl bg-[#c98b08] py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-[#b07907] cursor-pointer active:scale-98 disabled:opacity-60"
-                                    >
-                                        {bookingSubmitting ? "Booking Site Visit..." : "Confirm My Free Site Visit"}
-                                    </button>
-
-                                    <p className="text-[11px] text-center text-slate-500">
-                                        🔒 Zero spam guarantee. We will never share your contact details.
-                                    </p>
-                                </form>
-                            </div>
-                        )}
-                    </div>
-                </div>
+                <SiteVisitModal
+                    project={selectedProject}
+                    settings={settings}
+                    onClose={() => setModalOpen(false)}
+                />
             )}
         </div>
     );

@@ -1,5 +1,6 @@
 import { Mail, Phone } from "lucide-react";
 import { useSiteData } from "../context/useSiteData";
+import { safeWhatsappUrl } from "../lib/safeLinks";
 
 export default function WhatsAppButton() {
     const { settings } = useSiteData();
@@ -27,13 +28,13 @@ export default function WhatsAppButton() {
             {/* 2. WhatsApp Button */}
             <div className="group relative flex items-center gap-2">
                 {/* Tooltip Pill */}
-                <span className="pointer-events-none hidden sm:inline-flex items-center rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-1.5 text-xs font-bold text-slate-800 shadow-md backdrop-blur-md opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all duration-200 whitespace-nowrap">
-                    <span className="mr-1.5 size-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Chat on WhatsApp
+                <span className="pointer-events-none hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-1.5 text-xs font-bold text-slate-800 shadow-md backdrop-blur-md opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all duration-200 whitespace-nowrap">
+                    <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
+                    {"Chat on WhatsApp"}
                 </span>
 
                 <a
-                    href={`https://wa.me/${settings.whatsapp_number}?text=Hello%20Girisha%20Dham%20Group,%20I%20am%20interested%20in%20your%20projects.`}
+                    href={safeWhatsappUrl(settings.whatsapp_number, "Hello Girisha Dham Group, I am interested in your projects.")}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label="Contact Girisha Dham Group on WhatsApp"
@@ -47,6 +48,7 @@ export default function WhatsAppButton() {
                         className="relative size-7 sm:size-8 transition-transform duration-300 group-hover:scale-110"
                         viewBox="0 0 24 24"
                         fill="none"
+                        aria-hidden="true"
                     >
                         <path
                             d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91C2.13 13.66 2.59 15.36 3.45 16.86L2.05 22L7.3 20.62C8.75 21.41 10.38 21.83 12.04 21.83C17.5 21.83 21.95 17.38 21.95 11.92C21.95 9.27 20.92 6.78 19.05 4.91C17.18 3.03 14.69 2 12.04 2Z"

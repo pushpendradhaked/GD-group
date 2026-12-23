@@ -8,7 +8,7 @@ const backendTarget = globalThis.process?.env?.VITE_BACKEND_ORIGIN || 'http://12
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    host: true,
+    host: '127.0.0.1',
     port: 5173,
     open: true,
     proxy: {
@@ -20,10 +20,6 @@ export default defineConfig({
         target: backendTarget,
         changeOrigin: true,
       },
-    },
-    fs: {
-      strict: false,
-      allow: ['..'],
     },
   },
 })
